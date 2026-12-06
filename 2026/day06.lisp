@@ -1,0 +1,75 @@
+;;; -*- mode: emacs-lisp; lexical-binding:t  -*-
+
+(let ((file "input06")
+      result result2
+      data)
+  (with-temp-buffer
+    (insert-file-contents file)
+    (setq data (split-string (buffer-string) "\n" t)))
+  (let ((full (make-hash-table))
+        (fixed-points
+         (if (string= file "input06_")
+             '((1 11 . 20) (2 10 . 22) (3 12 . 20))
+           '((1 47 . 30) (2 29 . 59) (3 56 . 35))))
+        (search
+         (if (string= file "input06_") 7 2026))
+        (grid (make-hash-table)))
+    (dolist (record data)
+      (pcase-let ((`(,from . ,items)
+                   (mapcar #'string-to-number (split-string record "[,-]"))))
+        (dolist (to items)
+          (push from (gethash to full))
+          (push to (gethash from full)))))
+    (let ((corner (cl-loop for key being the hash-keys in full
+                           when (= 2 (length (gethash key full)))
+                           do (cl-return key))))
+      (cl-loop for frontier = (list corner) then (nreverse next-frontier)
+               for dist from 0
+               for next-frontier = nil
+               for x-start = 0 then (+ x-start inc-x)
+               with inc-x = -1
+               while frontier
+               when (= 2 (length (gethash (car frontier) full)))
+               do (incf inc-x)
+               when (= 2 inc-x)
+               do (let* ((height x-start)
+                         (width (- dist x-start))
+                         (center (cons (/ width 2) (/ height 2))))
+                    (maphash (lambda (key value)
+                               (when (equal value center)
+                                 (setf result key)))
+                             grid))
+               do (cl-loop for x from x-start
+                           for y = (- dist x)
+                           with by-ncount = (lambda (n) (length (gethash n full)))
+                           for node in frontier
+                           do (puthash node (cons x y) grid)
+                           do (dolist (next (sort (gethash node full) :key by-ncount))
+                                (unless (gethash next grid)
+                                  (cl-pushnew next next-frontier))))))
+    (let* ((pt1 (car fixed-points))
+           (p1 (gethash (car pt1) grid))
+           (to-x (cadr pt1))
+           (to-y (cddr pt1))
+           (from-x (car p1))
+           (from-y (cdr p1))
+           (pt2 (cadr fixed-points))
+           (p2 (gethash (car pt2) grid))
+           rotation)
+      (cl-flet ((transform (flip-x flip-y swap)
+                  (lambda (pair)
+                    (let* ((d1 (- from-x (car pair)))
+                           (d2 (- from-y (cdr pair)))
+                           (dx (if (= 0 swap) d2 d1))
+                           (dy (if (= 0 swap) d1 d2)))
+                      (cons (if (= 0 flip-x) (- to-x dx) (+ to-x dx))
+                            (if (= 0 flip-y) (- to-y dy) (+ to-y dy)))))))
+        (cl-loop for i from 0 to 7
+                 for tr = (transform (logand i 1) (logand i 2) (logand i 4))
+                 for new = (funcall tr p2)
+                 when (equal new (cdr pt2))
+                 do (setf rotation tr)
+                 until rotation))
+      (let ((res (funcall rotation (gethash search grid))))
+        (setf result2 (format "%d,%d" (car res) (cdr res)))))
+    (list result result2)))
