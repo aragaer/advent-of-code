@@ -1,7 +1,6 @@
 ;;; -*- mode: emacs-lisp; lexical-binding:t  -*-
 
 (let ((file "input07")
-      result result2
       data
       (node-count 0) (node-idx (make-hash-table))
       (equation-size 900)
@@ -43,11 +42,8 @@
                         (car equation)))
                       (list x y)))))
                (substitute (target source variable)
-                 (let* ((target-c (aref (car target) variable))
-                        (source-c (aref (car source) variable))
-                        (lcm (cl-lcm target-c source-c))
-                        (target-mul (/ lcm target-c))
-                        (source-mul (/ lcm source-c))
+                 (let* ((source-mul (aref (car target) variable))
+                        (target-mul (aref (car source) variable))
                         (x (- (* (cadr target) target-mul)
                               (* (cadr source) source-mul)))
                         (y (- (* (caddr target) target-mul)
@@ -62,10 +58,8 @@
                (equation-unknowns (equation ignore)
                  (cl-loop for i from 0
                           for v across (car equation)
-                          when (and (/= v ignore) (/= v 0))
-                          collect i))
-               (equation-size (equation)
-                 (length (equation-unknowns equation node-count))))
+                          when (and (/= i ignore) (/= v 0))
+                          collect i)))
       (dolist (record data)
         (let* ((words (string-split record))
                (what (read (car words)))
@@ -86,41 +80,26 @@
              (list (cons (node2idx (read (nth 4 words))) -1)
                    (cons (node2idx what) 1))
              (mapcar #'string-to-number (string-split where ",")))))))
-      (dolist (node'(SHOVEL X))
-        (let ((search (node2idx node))
-              equations)
-          (catch 'done
-            (while t
-              (setf equations
-                    (cl-remove-if-not (lambda (equation)
-                                        (contains equation search))
-                                      all-equations))
-              (let (to-remove option unsolvable new-equations)
-                (catch 'chosen
-                  (dolist (equation equations)
-                    (dolist (variable (equation-unknowns equation search))
-                      (unless (= variable search)
-                        (setf option (cl-find-if-not
-                                      (lambda (equation)
-                                        (or (contains equation search)
-                                            (not (contains equation variable))))
-                                      all-equations))
-                        (when option
-                          (setf to-remove variable)
-                          (throw 'chosen t))
-                        (push variable unsolvable)))))
-                (unless to-remove
-                  (throw 'done t))
-                (dolist (equation all-equations)
-                  (unless (or (any (lambda (variable)
-                                     (contains equation variable))
-                                   unsolvable)
-                              (equal equation option))
-                    (cl-pushnew
-                     (if (contains equation to-remove)
-                         (substitute equation option to-remove)
-                       equation)
-                     new-equations
-                     :test #'equal)))
-                (setf all-equations new-equations))))
-          (log "%d,%d" (cadar equations) (caddar equations)))))))
+      (dolist (node '(SHOVEL X))
+        (let* ((search (node2idx node))
+               (equation (cl-find-if (lambda (equation)
+                                       (contains equation search))
+                                     all-equations)))
+          (setf all-equations (cl-remove-if (lambda (equation)
+                                              (contains equation search))
+                                            all-equations))
+          (while (/= 0 (length (equation-unknowns equation search)))
+            (let* ((to-remove (car (equation-unknowns equation search)))
+                   (option (cl-find-if
+                            (lambda (equation)
+                              (contains equation to-remove))
+                            all-equations)))
+              (setf all-equations
+                    (cl-loop for equation in all-equations
+                             unless (equal equation option)
+                             collect (if (contains equation to-remove)
+                                         (substitute equation option to-remove)
+                                       equation))
+                    equation (substitute equation option to-remove))))
+          (when equation
+            (insert (format "%d,%d\n" (cadr equation) (caddr equation)))))))))
