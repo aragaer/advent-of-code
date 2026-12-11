@@ -1,0 +1,63 @@
+;;; -*- mode: emacs-lisp; lexical-binding:t  -*-
+
+(benchmark-run-compiled 1
+  (let ((file "input11")
+        data)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (setf data
+            (mapcar (lambda (line)
+                      (let* ((words (split-string line))
+                             (op (nth 3 words))
+                             (check (pcase (nth 7 words) (">" #'>) ("<" #'<)))
+                             (cmp (string-to-number (or (nth 8 words) "0"))))
+                        (if (string= op "+")
+                            `(,t ,(string-to-number (nth 4 words)) ,check ,cmp)
+                          `(,nil ,(string-to-number (nth 2 words))
+                                 ,check ,cmp))))
+                    (split-string (buffer-string) "\n" t))))
+    (with-current-buffer "*advent*"
+      (erase-buffer)
+      (cl-flet ((back (value op arg) (if op (- value arg) (- arg value)))
+                (fwd (value op arg) (if op (+ value arg) (- arg value)))
+                (tot-len (intervals)
+                  (apply #'+ (mapcar (lambda (interval)
+                                       (- (cdr interval) (car interval) -1))
+                                     intervals))))
+        (let ((acc 2026))
+          (dolist (rule data)
+            (pcase-let ((`(,op ,val ,check ,cmp) rule))
+              (when (or (not check) (funcall check acc cmp))
+                (setf acc (fwd acc op val)))))
+          (insert (format "%d\n" acc)))
+        (cl-loop for intervals = '((2026 . 2026)) then merged
+                 for (op arg check cmp) in (reverse data)
+                 for (tl tr) = (pcase check
+                                 ('< `(,(1- cmp) ,cmp))
+                                 ('> `(,cmp ,(1+ cmp))))
+                 for ni = (mapcan (lambda (interval)
+                                    (pcase-let* ((`(,l . ,r) interval)
+                                                 (`(,pl ,pr) (sort `(,(back l op arg)
+                                                                     ,(back r op arg))))
+                                                 (collected nil))
+                                      (dolist (interval (pcase check
+                                                          ('< `((,pl . ,(min pr tl))
+                                                                (,(max l tr) . ,r)))
+                                                          ('> `((,(max pl tr) . , pr)
+                                                                (,l . ,(min r tl))))
+                                                          (_ `((,pl . ,pr))))
+                                                        collected)
+                                        (when (<= (car interval) (cdr interval))
+                                          (push interval collected)))))
+                                  intervals)
+                 for sorted = (sort ni :key #'car)
+                 for merged = nil
+                 do (cl-loop with (cl . cr) = (car sorted)
+                             for (l . r) in (cdr sorted)
+                             do (if (<= l (1+ cr))
+                                    (setf cr (max r cr))
+                                  (push (cons cl cr) merged)
+                                  (setf cl l
+                                        cr r))
+                             finally (push (cons cl cr) merged))
+                 finally (insert (format "%d\n" (tot-len merged))))))))
